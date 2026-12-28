@@ -17,11 +17,12 @@ android {
     compileSdk 34
 
     defaultConfig {
+        def ciRun = System.getenv("GITHUB_RUN_NUMBER")
         applicationId "com.tanatpris.roadalert"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0.0"
+        versionCode(ciRun ? (ciRun.toInteger() + 10) : 2)
+        versionName(ciRun ? "1.0.${ciRun}" : "1.0.1")
     }
 
     signingConfigs {

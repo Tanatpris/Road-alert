@@ -25,27 +25,24 @@ public final class OverpassClient {
             "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter"
     };
-    private static final String HIGHWAY_RE = "^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|road)$";
+    private static final String HIGHWAY_RE = "^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road)$";
     private static final Pattern SPEED_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)?)\\s*(mph|km/h|kmh|kph)?");
 
-    private static final Map<String, Integer> ESTIMATED_LIMITS = new HashMap<>();
+    private static final int DEFAULT_HIGHWAY_LIMIT = 80;
+    private static final Map<String, Integer> HIGHWAY_LIMITS = new HashMap<>();
     private static final Map<String, Integer> ZONE_LIMITS = new HashMap<>();
 
     static {
-        ESTIMATED_LIMITS.put("motorway", 120);
-        ESTIMATED_LIMITS.put("motorway_link", 80);
-        ESTIMATED_LIMITS.put("trunk", 90);
-        ESTIMATED_LIMITS.put("trunk_link", 60);
-        ESTIMATED_LIMITS.put("primary", 90);
-        ESTIMATED_LIMITS.put("primary_link", 60);
-        ESTIMATED_LIMITS.put("secondary", 80);
-        ESTIMATED_LIMITS.put("secondary_link", 60);
-        ESTIMATED_LIMITS.put("tertiary", 80);
-        ESTIMATED_LIMITS.put("tertiary_link", 60);
-        ESTIMATED_LIMITS.put("unclassified", 60);
-        ESTIMATED_LIMITS.put("road", 60);
-        ESTIMATED_LIMITS.put("residential", 50);
-        ESTIMATED_LIMITS.put("living_street", 30);
+        HIGHWAY_LIMITS.put("motorway", 120);
+        HIGHWAY_LIMITS.put("motorway_link", 120);
+        HIGHWAY_LIMITS.put("trunk", 90);
+        HIGHWAY_LIMITS.put("primary", 90);
+        HIGHWAY_LIMITS.put("secondary", 60);
+        HIGHWAY_LIMITS.put("tertiary", 60);
+        HIGHWAY_LIMITS.put("residential", 45);
+        HIGHWAY_LIMITS.put("unclassified", 45);
+        HIGHWAY_LIMITS.put("living_street", 30);
+        HIGHWAY_LIMITS.put("service", 30);
 
         ZONE_LIMITS.put("th:urban", 80);
         ZONE_LIMITS.put("th:rural", 90);
@@ -171,7 +168,8 @@ public final class OverpassClient {
             else v = (f != null) ? f : b;
         }
         if (v != null) return new LimitResult(v, "osm");
-        Integer est = ESTIMATED_LIMITS.get(bestTags.optString("highway", ""));
-        return est != null ? new LimitResult(est, "est") : null;
+        String hw = bestTags.optString("highway", "");
+        int est = HIGHWAY_LIMITS.containsKey(hw) ? HIGHWAY_LIMITS.get(hw) : DEFAULT_HIGHWAY_LIMIT;
+        return new LimitResult(est, "est");
     }
 }

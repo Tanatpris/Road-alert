@@ -93,15 +93,20 @@ assert.strictEqual(parseMaxspeed('TH:urban'), 80);
 assert.strictEqual(parseMaxspeed('80;60'), 80);
 assert.strictEqual(parseMaxspeed('none'), null);
 
-// --- Nearest road picking ---
+// --- Nearest road picking & HIGHWAY_LIMITS fallback ---
 {
   const lat = 13.75, lon = 100.5;
+  const geom = [{ lat: lat + 0.0002, lon: lon - 0.001 }, { lat: lat + 0.0002, lon: lon + 0.001 }];
   const els = [
-    { type: 'way', tags: { highway: 'residential' }, geometry: [{ lat: lat + 0.0002, lon: lon - 0.001 }, { lat: lat + 0.0002, lon: lon + 0.001 }] },
+    { type: 'way', tags: { highway: 'residential' }, geometry: geom },
     { type: 'way', tags: { highway: 'primary', maxspeed: '90' }, geometry: [{ lat: lat + 0.00003, lon: lon - 0.001 }, { lat: lat + 0.00003, lon: lon + 0.001 }] },
   ];
   assert.deepStrictEqual(pickLimit(els, lat, lon, 90), { value: 90, src: 'osm' });
-  assert.deepStrictEqual(pickLimit([els[0]], lat, lon, null), { value: 50, src: 'est' });
+  assert.deepStrictEqual(pickLimit([els[0]], lat, lon, null), { value: 45, src: 'est' });
+  assert.deepStrictEqual(pickLimit([{ type: 'way', tags: { highway: 'motorway_link' }, geometry: geom }], lat, lon, null), { value: 120, src: 'est' });
+  assert.deepStrictEqual(pickLimit([{ type: 'way', tags: { highway: 'secondary' }, geometry: geom }], lat, lon, null), { value: 60, src: 'est' });
+  assert.deepStrictEqual(pickLimit([{ type: 'way', tags: { highway: 'service' }, geometry: geom }], lat, lon, null), { value: 30, src: 'est' });
+  assert.deepStrictEqual(pickLimit([{ type: 'way', tags: { highway: 'road' }, geometry: geom }], lat, lon, null), { value: 80, src: 'est' });
 }
 
 console.log('All logic tests passed');

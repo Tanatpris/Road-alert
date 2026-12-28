@@ -20,24 +20,21 @@ const CFG = {
   MIN_CUSTOM_LIMIT: 10,
   MAX_CUSTOM_LIMIT: 240,
   MAX_WARN_MARGIN: 50,
+  HIGHWAY_LIMITS: {
+    motorway: 120, motorway_link: 120,
+    trunk: 90, primary: 90,
+    secondary: 60, tertiary: 60,
+    residential: 45, unclassified: 45,
+    living_street: 30, service: 30,
+    default: 80,
+  },
 };
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
-const HIGHWAY_RE = '^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|road)$';
-
-// Fallback (estimated) limits by road type when OSM has no maxspeed tag
-const ESTIMATED_LIMITS = {
-  motorway: 120, motorway_link: 80,
-  trunk: 90, trunk_link: 60,
-  primary: 90, primary_link: 60,
-  secondary: 80, secondary_link: 60,
-  tertiary: 80, tertiary_link: 60,
-  unclassified: 60, road: 60,
-  residential: 50, living_street: 30,
-};
+const HIGHWAY_RE = '^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road)$';
 const ZONE_LIMITS = { 'th:urban': 80, 'th:rural': 90, 'th:motorway': 120, 'th:living_street': 30 };
 
 /* ================= Pure logic (unit-testable) ================= */
@@ -166,8 +163,9 @@ function pickLimit(elements, lat, lon, heading) {
     v = f != null && b != null ? Math.min(f, b) : (f ?? b);
   }
   if (v != null) return { value: v, src: 'osm' };
-  const est = ESTIMATED_LIMITS[t.highway];
-  return est ? { value: est, src: 'est' } : null;
+  const limits = CFG.HIGHWAY_LIMITS;
+  const est = Object.prototype.hasOwnProperty.call(limits, t.highway) ? limits[t.highway] : limits.default;
+  return { value: est, src: 'est' };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
