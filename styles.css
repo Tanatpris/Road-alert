@@ -1,0 +1,242 @@
+/* Road Alert — Eyes-free, glanceable, dark-first */
+:root {
+  --black: #000000;
+  --fg: #EAFBEA;
+  --muted: rgba(255, 255, 255, 0.6);
+  --amber: #FFB300;
+  --red: #D50000;
+  --green: #00E676;
+  --num-font: "SF Pro Display", "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--black);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", "Sarabun", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+[hidden] { display: none !important; }
+
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+.screen {
+  position: fixed;
+  inset: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ===== Start screen ===== */
+.start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  text-align: center;
+  padding-inline: 24px;
+}
+.start h1 { font-size: 36px; font-weight: 800; letter-spacing: 0.02em; }
+.start-sub { font-size: 20px; color: var(--muted); }
+.start-note { font-size: 16px; color: var(--muted); max-width: 26em; }
+.start-sign {
+  --sign: min(36vw, 150px);
+  width: var(--sign); height: var(--sign);
+  border-radius: 50%;
+  background: #fff;
+  border: calc(var(--sign) * 0.12) solid var(--red);
+  display: grid; place-items: center;
+  color: #000; font: 800 calc(var(--sign) * 0.36) / 1 var(--num-font);
+  font-variant-numeric: tabular-nums;
+}
+.start-btn {
+  width: min(90vw, 440px);
+  min-height: 104px;
+  border: none;
+  border-radius: 28px;
+  background: var(--green);
+  color: #000;
+  font-size: 36px;
+  font-weight: 800;
+  box-shadow: 0 8px 32px rgba(0, 230, 118, 0.35);
+  transition: transform 0.1s ease;
+}
+.start-btn:active { transform: scale(0.97); }
+
+/* ===== Driving screen ===== */
+.drive {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto auto;
+  background-color: var(--zone-bg);
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+/* Ambient color feedback */
+.drive[data-zone="normal"] { --zone-bg: #000000; --speed: #EAFBEA; }
+.drive[data-zone="lost"]   { --zone-bg: #000000; --speed: #5C5C5C; }
+.drive[data-zone="warn"]   { --zone-bg: #1E1400; --speed: #FFC233; box-shadow: inset 0 0 0 12px var(--amber); }
+.drive[data-zone="over"]   { --zone-bg: #8B0000; --speed: #FFFFFF; box-shadow: inset 0 0 0 12px #FF1744; }
+
+/* Top bar */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 18px 4px;
+}
+.top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pill .dot { width: 12px; height: 12px; border-radius: 50%; background: #777; }
+.pill[data-gps="ok"]   .dot { background: var(--green); }
+.pill[data-gps="weak"] .dot { background: var(--amber); }
+.pill[data-gps="lost"] .dot { background: #FF5252; }
+.pill[data-gps="sim"]  .dot { background: #40C4FF; }
+.sim-badge { background: #01579B; color: #fff; }
+
+.icon-btn {
+  width: 56px; height: 56px;
+  display: grid; place-items: center;
+  border: none;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.icon-btn.small { width: 40px; height: 40px; border-radius: 12px; opacity: 0.55; }
+.icon-btn.small[aria-pressed="true"] { opacity: 1; background: #01579B; }
+.icon-btn[aria-pressed="true"]#muteBtn { background: #5D4037; }
+
+/* Dash: speed (primary) + sign (secondary) */
+.dash {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2vh;
+}
+.limit-wrap { order: -1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.speed-wrap { display: flex; flex-direction: column; align-items: center; }
+
+.speed {
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-weight: 800;
+  font-size: min(44vw, 32vh);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  min-width: 3ch;
+  text-align: center;
+  color: var(--speed);
+  transition: color 0.35s ease;
+}
+.unit { font-size: min(6.5vw, 3.6vh); font-weight: 700; color: var(--muted); margin-top: 0.4vh; }
+
+/* Speed limit sign — real traffic sign look */
+.sign {
+  --sign: min(32vw, 19vh);
+  width: var(--sign); height: var(--sign);
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: calc(var(--sign) * 0.12) solid var(--red);
+  display: grid; place-items: center;
+  color: #000;
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  font-size: calc(var(--sign) * 0.42);
+  line-height: 1;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
+}
+.sign[data-digits="3"] { font-size: calc(var(--sign) * 0.33); letter-spacing: -0.03em; }
+.sign[data-state="unknown"] { border-color: #6B6B6B; color: #6B6B6B; }
+.limit-src { font-size: 15px; font-weight: 700; color: var(--muted); }
+
+/* Status message */
+.message {
+  min-height: 1.5em;
+  padding: 0 16px 6px;
+  text-align: center;
+  font-size: clamp(18px, 3vh, 28px);
+  font-weight: 800;
+  line-height: 1.3;
+}
+.drive[data-zone="warn"] .message { color: var(--amber); }
+
+/* Simulation panel */
+.sim-panel {
+  margin: 0 14px 6px;
+  padding: 10px 16px 6px;
+  border: 1px dashed #40C4FF;
+  border-radius: 16px;
+  background: rgba(1, 87, 155, 0.25);
+  font-size: 16px;
+  font-weight: 700;
+}
+.sim-panel output { font-variant-numeric: tabular-nums; color: #40C4FF; display: inline-block; min-width: 3ch; text-align: right; }
+.sim-panel input[type="range"] { width: 100%; height: 44px; accent-color: #40C4FF; }
+
+/* Quick limit buttons — large touch targets */
+.limits {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 6px 14px 16px;
+}
+.limits button {
+  min-width: 56px;
+  min-height: 64px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 800;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.limits button:active { transform: scale(0.95); }
+.limits button.active { background: #FFFFFF; color: #000; border-color: #FFFFFF; }
+.limits button.auto.active { background: var(--green); border-color: var(--green); }
+.drive[data-zone="over"] .limits button:not(.active),
+.drive[data-zone="warn"] .limits button:not(.active) { background: rgba(0, 0, 0, 0.4); }
+
+@media (min-width: 480px) {
+  .limits { grid-template-columns: repeat(6, 1fr); }
+}
+
+/* Landscape (phone mounted sideways) */
+@media (orientation: landscape) {
+  .dash { flex-direction: row; gap: 6vw; }
+  .limit-wrap { order: 0; }
+  .speed { font-size: min(28vw, 42vh); }
+  .unit { font-size: min(3.5vw, 5vh); }
+  .sign { --sign: min(20vw, 30vh); }
+  .limits { grid-template-columns: repeat(6, 1fr); padding-bottom: 10px; }
+  .limits button { min-height: 56px; }
+  .topbar { padding-top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

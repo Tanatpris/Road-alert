@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Road Alert">
+  <title>Road Alert</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ===== Start screen: One-Tap Start ===== -->
+  <section id="start" class="screen start">
+    <div class="start-sign" aria-hidden="true"><span>80</span></div>
+    <h1>Road Alert</h1>
+    <p class="start-sub">เตือนความเร็วเกินกำหนดด้วยเสียง</p>
+    <button id="startBtn" class="start-btn" type="button">เริ่มขับขี่</button>
+    <p class="start-note">แตะครั้งเดียว: เปิด GPS · เปิดเสียงเตือน · กันจอดับ</p>
+  </section>
+
+  <!-- ===== Driving screen ===== -->
+  <section id="drive" class="screen drive" data-zone="lost" hidden>
+    <header class="topbar">
+      <div id="gpsPill" class="pill" data-gps="lost" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span><span id="gpsText">ไม่มี GPS</span>
+      </div>
+      <div id="simBadge" class="pill sim-badge" hidden>โหมดทดสอบ</div>
+      <div class="top-actions">
+        <button id="muteBtn" class="icon-btn" type="button" aria-label="ปิด/เปิดเสียง"></button>
+        <button id="simBtn" class="icon-btn small" type="button" aria-label="โหมดทดสอบ" title="โหมดทดสอบ">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 2h6v2h-1v5.3l5.6 9.4A2 2 0 0 1 17.9 22H6.1a2 2 0 0 1-1.7-3.3L10 9.3V4H9V2Zm3 9.2L8.3 17h7.4L12 11.2Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="dash">
+      <div class="speed-wrap">
+        <div id="speed" class="speed" aria-live="off">--</div>
+        <div class="unit">km/h</div>
+      </div>
+      <div class="limit-wrap">
+        <div id="sign" class="sign" data-state="unknown" data-digits="1"><span id="limitVal">?</span></div>
+        <div id="limitSrc" class="limit-src">Auto</div>
+      </div>
+    </main>
+
+    <div id="message" class="message" role="status"></div>
+
+    <div id="simPanel" class="sim-panel" hidden>
+      <label for="simSlider">ความเร็วจำลอง <output id="simOut">0</output> km/h</label>
+      <input id="simSlider" type="range" min="0" max="160" step="1" value="0">
+    </div>
+
+    <nav id="limits" class="limits" aria-label="ตั้งลิมิตความเร็วด่วน">
+      <button type="button" data-limit="60">60</button>
+      <button type="button" data-limit="80">80</button>
+      <button type="button" data-limit="90">90</button>
+      <button type="button" data-limit="100">100</button>
+      <button type="button" data-limit="120">120</button>
+      <button type="button" data-limit="auto" class="auto">Auto</button>
+    </nav>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
