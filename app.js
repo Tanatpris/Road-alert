@@ -197,10 +197,13 @@ if (typeof document !== 'undefined') (function app() {
     settingsModal: $('settingsModal'), customLimitInput: $('customLimitInput'),
     applyCustomBtn: $('applyCustomBtn'), warnPresets: $('warnPresets'),
     warnMarginInput: $('warnMarginInput'), warnPreview: $('warnPreview'),
-    sheetPipBtn: $('sheetPipBtn'), closeSettingsBtn: $('closeSettingsBtn'),
-    pipVideo: $('pipVideo'),
+    sheetPipBtn: $('sheetPipBtn'), bgHint: $('bgHint'),
+    stopDriveBtn: $('stopDriveBtn'), closeSettingsBtn: $('closeSettingsBtn'),
+    pipCanvas: $('pipCanvas'), pipVideo: $('pipVideo'),
     themeColor: document.querySelector('meta[name="theme-color"]'),
   };
+
+  const IS_NATIVE = typeof window !== 'undefined' && Boolean(window.AndroidBridge);
 
   const ZONE_BG = { normal: '#000000', lost: '#000000', warn: '#1E1400', over: '#8B0000' };
   const SRC_LABEL = {
@@ -235,9 +238,28 @@ if (typeof document !== 'undefined') (function app() {
     muted: localStorage.getItem('ra.muted') === '1',
     pipActive: false,
     wakeLock: null,
-    wakeSupported: 'wakeLock' in navigator,
+    wakeSupported: IS_NATIVE || ('wakeLock' in navigator),
   };
   const alerts = createAlertMachine();
+
+  function nativeConfigPayload() {
+    let manualLimit = null;
+    if (state.limitMode === 'custom') manualLimit = state.customLimit ?? 80;
+    else if (state.limitMode !== 'auto') manualLimit = Number(state.limitMode);
+    return JSON.stringify({
+      limitMode: state.limitMode,
+      manualLimit,
+      warnMargin: state.warnMargin,
+      muted: state.muted,
+      sim: state.sim,
+      simSpeed: state.simSpeed,
+    });
+  }
+
+  function syncNative() {
+    if (!IS_NATIVE || !state.started) return;
+    try { window.AndroidBridge.syncConfig(nativeConfigPayload()); } catch (_) {}
+  }
 
   function showNotice(text, ms = 5000) {
     state.notice = text;
@@ -245,19 +267,10 @@ if (typeof document !== 'undefined') (function app() {
     update();
   }
 
-  /* ---------- Audio (Web Audio + Web Speech + Sub-audible Keep-Alive) ---------- */
+  /* ---------- Audio (Web Audio tones only — no speech/TTS, plus Sub-audible Keep-Alive) ---------- */
   const audio = (() => {
     let ctx = null;
     let keepAliveStarted = false;
-    let thVoice = null, voicesKnown = false;
-    const hasSpeech = 'speechSynthesis' in window;
-
-    function loadVoices() {
-      if (!hasSpeech) return;
-      const vs = speechSynthesis.getVoices();
-      if (vs.length) { voicesKnown = true; thVoice = vs.find((v) => /^th/i.test(v.lang)) || null; }
-    }
-    if (hasSpeech) { loadVoices(); speechSynthesis.addEventListener?.('voiceschanged', loadVoices); }
 
     function startKeepAlive() {
       if (!ctx || keepAliveStarted) return;
@@ -289,11 +302,6 @@ if (typeof document !== 'undefined') (function app() {
         src.start(0);
         startKeepAlive();
       }
-      if (hasSpeech) {
-        const u = new SpeechSynthesisUtterance(' ');
-        u.volume = 0;
-        speechSynthesis.speak(u);
-      }
     }
 
     function ready() {
@@ -315,57 +323,64 @@ if (typeof document !== 'undefined') (function app() {
       o.stop(t0 + dur + 0.05);
     }
 
-    function speak(thText, enText) {
-      if (!hasSpeech || state.muted) return;
-      const useEnglish = voicesKnown && !thVoice;
-      const u = new SpeechSynthesisUtterance(useEnglish ? enText : thText);
-      u.lang = useEnglish ? 'en-US' : 'th-TH';
-      if (thVoice && !useEnglish) u.voice = thVoice;
-      u.rate = 1.05;
-      u.volume = 1;
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
-    }
-
     return {
       unlock,
-      /** Stage 1: a single soft chime */
+      /** Stage 1 (Approaching limit): single soft chime */
       chime() {
         if (!ready()) return;
-        tone(1318.5, 0, 0.9, 0.16);
-        tone(2637, 0, 0.45, 0.035);
+        tone(1318.5, 0, 0.75, 0.16, 'sine');
+        tone(2637, 0, 0.35, 0.035, 'sine');
       },
-      /** Stage 2: clear two-tone alert + voice */
-      over(limit, repeat) {
+      /** Stage 2 (Over limit): clear automotive alert beeps, no voice */
+      over(repeat = false) {
         if (!ready()) return;
-        [[988, 0], [740, 0.24], [988, 0.48], [740, 0.72]].forEach(([f, s]) => tone(f, s, 0.22, 0.35, 'triangle'));
-        setTimeout(() => {
-          if (repeat) speak('ลดความเร็ว', 'Slow down');
-          else speak(`เกินกำหนด ${limit}`, `Speed limit ${limit}`);
-        }, 1050);
+        const pattern = repeat
+          ? [[1046.5, 0], [880, 0.22]]
+          : [[1046.5, 0], [1046.5, 0.2], [1318.5, 0.4]];
+        for (const [f, s] of pattern) {
+          tone(f, s, 0.16, 0.34, 'triangle');
+          tone(f * 2, s, 0.12, 0.08, 'sine');
+        }
       },
       /** Tiny tap confirmation (eyes-free feedback) */
       click() {
+        if (IS_NATIVE) {
+          if (!state.muted) {
+            try { window.AndroidBridge.playClick(); } catch (_) {}
+          }
+          return;
+        }
         if (!ready()) return;
-        tone(660, 0, 0.06, 0.12);
+        tone(660, 0, 0.06, 0.12, 'sine');
       },
     };
   })();
 
   /* ---------- Picture-in-Picture (PiP) Floating HUD for Google Maps ---------- */
   const pip = (() => {
-    const canvas = document.createElement('canvas');
+    const canvas = el.pipCanvas || document.createElement('canvas');
     canvas.width = 380;
     canvas.height = 200;
     const c = canvas.getContext('2d');
     let streamAttached = false;
+    const isIOSStandalone = Boolean(window.navigator.standalone);
+
+    function hasWebkitPip() {
+      return Boolean(
+        el.pipVideo &&
+        typeof el.pipVideo.webkitSupportsPresentationMode === 'function' &&
+        el.pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+        typeof el.pipVideo.webkitSetPresentationMode === 'function'
+      );
+    }
+
+    function hasStdPip() {
+      return Boolean(el.pipVideo && document.pictureInPictureEnabled && el.pipVideo.requestPictureInPicture);
+    }
 
     function supported() {
       if (!c || typeof canvas.captureStream !== 'function' || !el.pipVideo) return false;
-      const std = Boolean(document.pictureInPictureEnabled && el.pipVideo.requestPictureInPicture);
-      const wk = typeof el.pipVideo.webkitSupportsPresentationMode === 'function' &&
-        el.pipVideo.webkitSupportsPresentationMode('picture-in-picture');
-      return std || wk;
+      return hasStdPip() || hasWebkitPip();
     }
 
     function draw(v, lim) {
@@ -413,27 +428,39 @@ if (typeof document !== 'undefined') (function app() {
     }
 
     function warmup() {
-      if (streamAttached || !supported()) return;
+      if (!supported()) return;
       try {
         draw(displaySpeed(), getLimit());
-        el.pipVideo.srcObject = canvas.captureStream(4);
-        streamAttached = true;
-        // Preload video metadata inside the start gesture, then pause until PiP is requested
-        const p = el.pipVideo.play();
-        if (p && p.then) {
-          p.then(() => { if (!state.pipActive) el.pipVideo.pause(); }).catch(() => {});
+        if (!streamAttached) {
+          el.pipVideo.srcObject = canvas.captureStream(2);
+          streamAttached = true;
         }
+        // Keep video playing muted so readyState >= 2 and PiP can fire synchronously on tap (required by iOS WebKit)
+        const p = el.pipVideo.play();
+        if (p && p.catch) p.catch(() => {});
       } catch (_) { /* ignore */ }
     }
 
-    async function toggle() {
+    function failNotice() {
+      if (isIOSStandalone) {
+        showNotice('บน iPhone หากเพิ่มลงหน้าจอหลักจะเปิดหน้าต่างลอยไม่ได้ · ให้เปิดในแอป Safari โดยตรง', 7000);
+      } else {
+        showNotice('เปิดหน้าต่างลอยไม่ได้ · บน Android แนะนำใช้โหมดแบ่งหน้าจอคู่กับแผนที่', 6000);
+      }
+    }
+
+    function toggle() {
+      if (IS_NATIVE) {
+        try { window.AndroidBridge.togglePip(); } catch (_) {}
+        return;
+      }
       if (!supported()) {
-        showNotice('เบราว์เซอร์นี้ไม่รองรับหน้าต่างลอย · ใช้โหมดแบ่งหน้าจอแทน');
+        failNotice();
         return;
       }
       try {
         if (document.pictureInPictureElement) {
-          await document.exitPictureInPicture();
+          document.exitPictureInPicture().catch(() => {});
           return;
         }
         if (el.pipVideo.webkitPresentationMode === 'picture-in-picture') {
@@ -442,21 +469,22 @@ if (typeof document !== 'undefined') (function app() {
         }
         if (!streamAttached) {
           draw(displaySpeed(), getLimit());
-          el.pipVideo.srcObject = canvas.captureStream(4);
+          el.pipVideo.srcObject = canvas.captureStream(2);
           streamAttached = true;
         }
         draw(displaySpeed(), getLimit());
-        await el.pipVideo.play();
-        if (el.pipVideo.readyState < 1) {
-          await new Promise((res) => el.pipVideo.addEventListener('loadedmetadata', res, { once: true }));
+        if (el.pipVideo.paused) {
+          const p = el.pipVideo.play();
+          if (p && p.catch) p.catch(() => {});
         }
-        if (el.pipVideo.requestPictureInPicture) {
-          await el.pipVideo.requestPictureInPicture();
-        } else if (el.pipVideo.webkitSetPresentationMode) {
+        // Must invoke synchronously inside user tap without awaiting play() first (iOS Safari requirement)
+        if (hasWebkitPip()) {
           el.pipVideo.webkitSetPresentationMode('picture-in-picture');
+        } else if (hasStdPip()) {
+          el.pipVideo.requestPictureInPicture().catch(failNotice);
         }
       } catch (_) {
-        showNotice('เปิดหน้าต่างลอยไม่ได้ · ลองใช้โหมดแบ่งหน้าจอคู่กับแผนที่');
+        failNotice();
       }
     }
 
@@ -468,12 +496,10 @@ if (typeof document !== 'undefined') (function app() {
       });
       el.pipVideo.addEventListener('leavepictureinpicture', () => {
         state.pipActive = false;
-        el.pipVideo.pause();
         update();
       });
       el.pipVideo.addEventListener('webkitpresentationmodechanged', () => {
         state.pipActive = el.pipVideo.webkitPresentationMode === 'picture-in-picture';
-        if (!state.pipActive) el.pipVideo.pause();
         update();
       });
     }
@@ -504,12 +530,14 @@ if (typeof document !== 'undefined') (function app() {
     const v = displaySpeed();
     const lim = getLimit();
     state.zone = computeZone(v, lim.value, state.zone, state.warnMargin);
-    const sound = alerts.step(v, lim.value, Date.now(), state.warnMargin);
-    if (sound === 'chime') audio.chime();
-    else if (sound === 'over') audio.over(lim.value, false);
-    else if (sound === 'over-repeat') audio.over(lim.value, true);
+    if (!IS_NATIVE) {
+      const sound = alerts.step(v, lim.value, Date.now(), state.warnMargin);
+      if (sound === 'chime') audio.chime();
+      else if (sound === 'over') audio.over(false);
+      else if (sound === 'over-repeat') audio.over(true);
+    }
     render(v, lim);
-    if (state.pipActive) pip.draw(v, lim);
+    if (!IS_NATIVE) pip.draw(v, lim);
   }
 
   function render(v, lim) {
@@ -547,6 +575,7 @@ if (typeof document !== 'undefined') (function app() {
     else if (state.zone === 'over') msg = 'เกินกำหนด! ลดความเร็ว';
     else if (state.zone === 'warn') msg = `ใกล้ถึงลิมิต (อีก ${Math.max(0, (lim.value ?? 0) - v)} km/h)`;
     else if (lim.value == null) msg = 'ไม่มีข้อมูลลิมิต · แตะป้ายหรือปุ่มด้านล่าง';
+    else if (IS_NATIVE) msg = 'ทำงานเบื้องหลังอัตโนมัติ · สลับไปเปิดแผนที่ได้';
     else if (state.pipActive) msg = 'โหมดหน้าต่างลอยทำงานอยู่ · เปิดแผนที่ได้';
     else if (!state.wakeSupported) msg = 'เบราว์เซอร์นี้ไม่รองรับกันจอดับ';
     if (el.message.textContent !== msg) el.message.textContent = msg;
@@ -592,6 +621,12 @@ if (typeof document !== 'undefined') (function app() {
     el.sheetPipBtn.textContent = state.pipActive
       ? 'ปิดหน้าต่างลอย (PiP)'
       : 'เปิดหน้าต่างลอย (PiP) ทับแผนที่';
+    if (el.bgHint && IS_NATIVE) {
+      el.bgHint.textContent = 'แอปทำงานเบื้องหลังอัตโนมัติ! สลับไปเปิด Google Maps เต็มจอหรือปิดหน้าจอได้เลย';
+    }
+    if (el.stopDriveBtn) {
+      el.stopDriveBtn.hidden = !IS_NATIVE;
+    }
   }
 
   function openSettings() {
@@ -611,6 +646,7 @@ if (typeof document !== 'undefined') (function app() {
       localStorage.setItem('ra.customLimit', String(val));
     }
     el.settingsModal.hidden = true;
+    syncNative();
     update();
   }
 
@@ -622,6 +658,7 @@ if (typeof document !== 'undefined') (function app() {
     alerts.reset();
     audio.click();
     el.settingsModal.hidden = true;
+    syncNative();
     update();
   }
 
@@ -631,6 +668,7 @@ if (typeof document !== 'undefined') (function app() {
     el.warnMarginInput.value = String(wm);
     localStorage.setItem('ra.warnMargin', String(wm));
     syncSettingsUI();
+    syncNative();
     update();
   }
 
@@ -678,7 +716,7 @@ if (typeof document !== 'undefined') (function app() {
   // Watchdog: drives cooldown repeats, refreshes PiP HUD, and detects signal loss
   setInterval(() => {
     if (!state.started) return;
-    if (!state.sim && state.speed != null && Date.now() - state.lastFixTime > CFG.GPS_TIMEOUT_MS) {
+    if (!IS_NATIVE && !state.sim && state.speed != null && Date.now() - state.lastFixTime > CFG.GPS_TIMEOUT_MS) {
       state.speed = null;    // never keep showing a stale speed
       state.lastFix = null;
     }
@@ -756,16 +794,30 @@ if (typeof document !== 'undefined') (function app() {
 
   /* ---------- Interactions ---------- */
   el.startBtn.addEventListener('click', () => {
-    // All four happen inside this single user gesture
-    audio.unlock();
-    startGps();
-    requestWakeLock();
     state.started = true;
     el.start.hidden = true;
     el.drive.hidden = false;
-    pip.warmup();
+    if (IS_NATIVE) {
+      try { window.AndroidBridge.startDriving(nativeConfigPayload()); } catch (_) {}
+    } else {
+      // Browser PWA: unlock audio, request GPS & Screen Wake Lock inside this single tap
+      audio.unlock();
+      startGps();
+      requestWakeLock();
+      pip.warmup();
+    }
     update();
   });
+
+  if (el.stopDriveBtn) {
+    el.stopDriveBtn.addEventListener('click', () => {
+      audio.click();
+      el.settingsModal.hidden = true;
+      if (IS_NATIVE) {
+        try { window.AndroidBridge.stopDriving(); } catch (_) {}
+      }
+    });
+  }
 
   el.limits.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-limit]');
@@ -782,7 +834,10 @@ if (typeof document !== 'undefined') (function app() {
     state.limitMode = mode;
     alerts.reset();
     audio.click();
-    if (state.limitMode === 'auto' && state.lastFix) maybeQueryLimit(state.lastFix.lat, state.lastFix.lon, true);
+    syncNative();
+    if (!IS_NATIVE && state.limitMode === 'auto' && state.lastFix) {
+      maybeQueryLimit(state.lastFix.lat, state.lastFix.lon, true);
+    }
     update();
   });
 
@@ -832,6 +887,7 @@ if (typeof document !== 'undefined') (function app() {
     state.warnMargin = wm;
     localStorage.setItem('ra.warnMargin', String(wm));
     syncSettingsUI();
+    syncNative();
     update();
   });
   el.warnMarginInput.addEventListener('blur', () => setWarnMargin(el.warnMarginInput.value));
@@ -847,7 +903,7 @@ if (typeof document !== 'undefined') (function app() {
   el.muteBtn.addEventListener('click', () => {
     state.muted = !state.muted;
     localStorage.setItem('ra.muted', state.muted ? '1' : '0');
-    if (state.muted && 'speechSynthesis' in window) speechSynthesis.cancel();
+    syncNative();
     audio.click();
     update();
   });
@@ -855,17 +911,61 @@ if (typeof document !== 'undefined') (function app() {
   el.simBtn.addEventListener('click', () => {
     state.sim = !state.sim;
     state.simSpeed = Number(el.simSlider.value);
+    syncNative();
     update();
   });
 
   el.simSlider.addEventListener('input', () => {
     state.simSpeed = Number(el.simSlider.value);
     el.simOut.textContent = el.simSlider.value;
+    syncNative();
     update();
   });
 
+  /* ---------- Native Android ForegroundService Callbacks ---------- */
+  if (IS_NATIVE) {
+    window.__onNativeState = (s) => {
+      if (!s) return;
+      state.speed = typeof s.speed === 'number' ? s.speed : null;
+      state.accuracy = typeof s.accuracy === 'number' ? s.accuracy : null;
+      state.autoLimit = typeof s.autoLimit === 'number' ? s.autoLimit : null;
+      state.autoSource = typeof s.autoSource === 'string' ? s.autoSource : null;
+      state.gpsError = null;
+      if (!state.started && s.running) {
+        state.started = true;
+        el.start.hidden = true;
+        el.drive.hidden = false;
+      }
+      update();
+    };
+    window.__onNativeGpsDenied = () => {
+      state.gpsError = 'ไม่ได้รับสิทธิ์ GPS · เปิดสิทธิ์ตำแหน่งในการตั้งค่าแอป';
+      update();
+    };
+    window.__onNativePip = (active) => {
+      state.pipActive = Boolean(active);
+      update();
+    };
+    window.__onNativeStopped = () => {
+      state.started = false;
+      state.speed = null;
+      el.settingsModal.hidden = true;
+      el.drive.hidden = true;
+      el.start.hidden = false;
+    };
+    try {
+      if (window.AndroidBridge.isServiceRunning()) {
+        state.started = true;
+        el.start.hidden = true;
+        el.drive.hidden = false;
+        syncNative();
+        update();
+      }
+    } catch (_) {}
+  }
+
   /* ---------- PWA ---------- */
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if (!IS_NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 })();

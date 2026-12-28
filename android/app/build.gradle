@@ -1,0 +1,69 @@
+plugins {
+    id 'com.android.application'
+}
+
+def generatedAssetsDir = file("$buildDir/generated/web_assets")
+
+tasks.register("copyWebAssets", Copy) {
+    into(new File(generatedAssetsDir, "www"))
+    from("../../index.html", "../../styles.css", "../../app.js", "../../manifest.webmanifest")
+    from("../../icons") {
+        into("icons")
+    }
+}
+
+android {
+    namespace 'com.tanatpris.roadalert'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.tanatpris.roadalert"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file("../keystore/road-alert.jks")
+            storeType "PKCS12"
+            storePassword System.getenv("KEYSTORE_PASSWORD") ?: "roadalert123"
+            keyAlias System.getenv("KEY_ALIAS") ?: "roadalert"
+            keyPassword System.getenv("KEY_PASSWORD") ?: "roadalert123"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [generatedAssetsDir]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+preBuild.dependsOn("copyWebAssets")
+afterEvaluate {
+    tasks.matching { it.name != "copyWebAssets" && (it.name.contains("Assets") || it.name.contains("Lint")) }.configureEach {
+        dependsOn("copyWebAssets")
+    }
+}
+
+dependencies {
+    // Pure Android SDK — zero external bloat, fast startup, tiny APK
+}

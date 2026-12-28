@@ -111,15 +111,17 @@
       <div class="field-group">
         <div class="field-label">ใช้คู่กับ Google Maps (เบื้องหลัง)</div>
         <button id="sheetPipBtn" class="secondary-btn" type="button">เปิดหน้าต่างลอย (PiP) ทับแผนที่</button>
-        <p class="sheet-hint">เปิดหน้าต่างลอยหรือโหมดแบ่งหน้าจอ เพื่อให้ GPS และเสียงเตือนทำงานต่อเนื่องขณะดูแผนที่</p>
+        <p id="bgHint" class="sheet-hint">เปิดหน้าต่างลอยหรือโหมดแบ่งหน้าจอ เพื่อให้ GPS และเสียงเตือนทำงานต่อเนื่องขณะดูแผนที่</p>
+        <button id="stopDriveBtn" class="danger-btn" type="button" hidden>หยุดทำงานเบื้องหลัง</button>
       </div>
 
       <button id="closeSettingsBtn" class="close-btn" type="button">เสร็จสิ้น</button>
     </div>
   </div>
 
-  <!-- Offscreen video for Picture-in-Picture mini HUD (kept 1x1 visible to engine so PiP is allowed) -->
-  <video id="pipVideo" class="pip-media" muted playsinline aria-hidden="true"></video>
+  <!-- Offscreen canvas & video kept in DOM with real size so iOS Safari & Android Chrome allow PiP -->
+  <canvas id="pipCanvas" class="pip-media" width="380" height="200" aria-hidden="true"></canvas>
+  <video id="pipVideo" class="pip-media" muted playsinline autoplay aria-hidden="true"></video>
 
   <script src="app.js"></script>
 </body>
