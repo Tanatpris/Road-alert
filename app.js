@@ -3,9 +3,9 @@
 
 /* ================= Config ================= */
 const CFG = {
-  WARN_MARGIN: 5,          // warning zone starts this many km/h below the limit
+  WARN_MARGIN: 5,          // default warning margin (km/h below limit); user-configurable 0..50
   OVER_RESET_MARGIN: 4,    // over-limit alert re-arms only after dropping to limit - 4
-  WARN_RESET_MARGIN: 8,    // warning chime re-arms only after dropping to limit - 8
+  WARN_RESET_EXTRA: 3,     // warning chime re-arms after dropping this many km/h below warn threshold
   VISUAL_HYST: 2,          // km/h needed to leave a color zone (prevents color flicker)
   OVER_COOLDOWN_MS: 12000, // repeat over-limit alert every 12 s while still over
   MIN_REALERT_MS: 5000,    // never fire two over-limit alerts closer than this
@@ -17,6 +17,9 @@ const CFG = {
   OSM_MIN_DISTANCE_M: 120,
   OSM_RADIUS_M: 30,
   SIM_DEFAULT_LIMIT: 90,
+  MIN_CUSTOM_LIMIT: 10,
+  MAX_CUSTOM_LIMIT: 240,
+  MAX_WARN_MARGIN: 50,
 };
 
 const OVERPASS_ENDPOINTS = [
@@ -39,28 +42,46 @@ const ZONE_LIMITS = { 'th:urban': 80, 'th:rural': 90, 'th:motorway': 120, 'th:li
 
 /* ================= Pure logic (unit-testable) ================= */
 
+function clampCustomLimit(val, fallback = 80) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(CFG.MAX_CUSTOM_LIMIT, Math.max(CFG.MIN_CUSTOM_LIMIT, n));
+}
+
+function clampWarnMargin(val, fallback = CFG.WARN_MARGIN) {
+  if (val === '' || val == null) return fallback;
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(CFG.MAX_WARN_MARGIN, Math.max(0, n));
+}
+
 /** Color zone with hysteresis so colors don't flicker around the limit. */
-function computeZone(v, limit, prev) {
+function computeZone(v, limit, prev, warnMargin = CFG.WARN_MARGIN) {
   if (v == null) return 'lost';
   if (limit == null) return 'normal';
+  const wm = Math.max(0, warnMargin);
   const wasOver = prev === 'over';
   const wasWarn = prev === 'warn' || wasOver;
   if (v > limit || (wasOver && v > limit - CFG.VISUAL_HYST)) return 'over';
-  if (v >= limit - CFG.WARN_MARGIN || (wasWarn && v >= limit - CFG.WARN_MARGIN - CFG.VISUAL_HYST)) return 'warn';
+  if (wm > 0 && (v >= limit - wm || (wasWarn && v >= limit - wm - CFG.VISUAL_HYST))) return 'warn';
   return 'normal';
 }
 
 /**
  * Two-stage alert state machine with hysteresis + cooldown.
  * level: 'none' -> 'warned' (soft chime) -> 'over' (strong alert, repeats on cooldown)
+ * warnMargin = 0 disables the early warning chime stage cleanly.
  * Returns the sound to play: null | 'chime' | 'over' | 'over-repeat'
  */
 function createAlertMachine() {
   const s = { level: 'none', lastOverAt: -Infinity };
   return {
     get level() { return s.level; },
-    step(v, limit, now) {
+    reset() { s.level = 'none'; },
+    step(v, limit, now, warnMargin = CFG.WARN_MARGIN) {
       if (v == null || limit == null) return null;
+      const wm = Math.max(0, warnMargin);
+      const warnReset = wm > 0 ? Math.max(CFG.OVER_RESET_MARGIN + 1, wm + CFG.WARN_RESET_EXTRA) : CFG.OVER_RESET_MARGIN;
 
       if (v > limit) {
         if (s.level !== 'over') {
@@ -74,17 +95,22 @@ function createAlertMachine() {
 
       if (s.level === 'over') {
         // Stay armed-down until clearly below the limit (e.g. 99–101 oscillation => silent)
-        if (v <= limit - CFG.WARN_RESET_MARGIN) s.level = 'none';
-        else if (v <= limit - CFG.OVER_RESET_MARGIN) s.level = 'warned';
+        if (wm <= 0) {
+          if (v <= limit - CFG.OVER_RESET_MARGIN) s.level = 'none';
+        } else if (v <= limit - warnReset) {
+          s.level = 'none';
+        } else if (v <= limit - CFG.OVER_RESET_MARGIN) {
+          s.level = 'warned';
+        }
         return null;
       }
 
-      if (v >= limit - CFG.WARN_MARGIN) {
+      if (wm > 0 && v >= limit - wm) {
         if (s.level === 'none') { s.level = 'warned'; return 'chime'; }
         return null;
       }
 
-      if (s.level === 'warned' && v <= limit - CFG.WARN_RESET_MARGIN) s.level = 'none';
+      if (s.level === 'warned' && (wm <= 0 || v <= limit - warnReset)) s.level = 'none';
       return null;
     },
   };
@@ -145,7 +171,16 @@ function pickLimit(elements, lat, lon, heading) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CFG, computeZone, createAlertMachine, parseMaxspeed, pickLimit, distM };
+  module.exports = {
+    CFG,
+    clampCustomLimit,
+    clampWarnMargin,
+    computeZone,
+    createAlertMachine,
+    parseMaxspeed,
+    pickLimit,
+    distM,
+  };
 }
 
 /* ================= App (browser only) ================= */
@@ -155,9 +190,16 @@ if (typeof document !== 'undefined') (function app() {
     start: $('start'), startBtn: $('startBtn'), drive: $('drive'),
     speed: $('speed'), sign: $('sign'), limitVal: $('limitVal'), limitSrc: $('limitSrc'),
     message: $('message'), gpsPill: $('gpsPill'), gpsText: $('gpsText'),
-    muteBtn: $('muteBtn'), simBtn: $('simBtn'), simBadge: $('simBadge'),
+    pipBtn: $('pipBtn'), settingsBtn: $('settingsBtn'),
+    muteBtn: $('muteBtn'), simBtn: $('simBtn'),
     simPanel: $('simPanel'), simSlider: $('simSlider'), simOut: $('simOut'),
-    limits: $('limits'), themeColor: document.querySelector('meta[name="theme-color"]'),
+    limits: $('limits'), customLimitBtn: $('customLimitBtn'),
+    settingsModal: $('settingsModal'), customLimitInput: $('customLimitInput'),
+    applyCustomBtn: $('applyCustomBtn'), warnPresets: $('warnPresets'),
+    warnMarginInput: $('warnMarginInput'), warnPreview: $('warnPreview'),
+    sheetPipBtn: $('sheetPipBtn'), closeSettingsBtn: $('closeSettingsBtn'),
+    pipVideo: $('pipVideo'),
+    themeColor: document.querySelector('meta[name="theme-color"]'),
   };
 
   const ZONE_BG = { normal: '#000000', lost: '#000000', warn: '#1E1400', over: '#8B0000' };
@@ -167,6 +209,9 @@ if (typeof document !== 'undefined') (function app() {
   };
   const ICON_SOUND = '<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg>';
   const ICON_MUTED = '<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3Zm18.7 1.7-1.4-1.4L18 11.6l-2.3-2.3-1.4 1.4 2.3 2.3-2.3 2.3 1.4 1.4 2.3-2.3 2.3 2.3 1.4-1.4-2.3-2.3 2.3-2.3Z"/></svg>';
+
+  const savedCustom = localStorage.getItem('ra.customLimit');
+  const savedWarn = localStorage.getItem('ra.warnMargin');
 
   const state = {
     started: false,
@@ -178,20 +223,32 @@ if (typeof document !== 'undefined') (function app() {
     accuracy: null,
     heading: null,
     gpsError: null,
-    limitMode: 'auto',     // 'auto' | '60' | '80' | ...
+    notice: '',            // transient feedback (e.g. PiP unsupported)
+    noticeUntil: 0,
+    limitMode: 'auto',     // 'auto' | 'custom' | '60' | '80' | ...
+    customLimit: savedCustom != null ? clampCustomLimit(savedCustom, 80) : null,
+    warnMargin: savedWarn != null ? clampWarnMargin(savedWarn, CFG.WARN_MARGIN) : CFG.WARN_MARGIN,
     autoLimit: null,
     autoSource: null,      // 'osm' | 'est'
     pendingAuto: null,
     zone: 'lost',
     muted: localStorage.getItem('ra.muted') === '1',
+    pipActive: false,
     wakeLock: null,
     wakeSupported: 'wakeLock' in navigator,
   };
   const alerts = createAlertMachine();
 
-  /* ---------- Audio (Web Audio + Web Speech) ---------- */
+  function showNotice(text, ms = 5000) {
+    state.notice = text;
+    state.noticeUntil = Date.now() + ms;
+    update();
+  }
+
+  /* ---------- Audio (Web Audio + Web Speech + Sub-audible Keep-Alive) ---------- */
   const audio = (() => {
     let ctx = null;
+    let keepAliveStarted = false;
     let thVoice = null, voicesKnown = false;
     const hasSpeech = 'speechSynthesis' in window;
 
@@ -202,15 +259,35 @@ if (typeof document !== 'undefined') (function app() {
     }
     if (hasSpeech) { loadVoices(); speechSynthesis.addEventListener?.('voiceschanged', loadVoices); }
 
+    function startKeepAlive() {
+      if (!ctx || keepAliveStarted) return;
+      try {
+        // Ultra-quiet oscillator keeps AudioContext active in background/PiP without pausing music/Maps voice
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 1;
+        gain.gain.value = 0.00001;
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        keepAliveStarted = true;
+      } catch (_) { /* ignore */ }
+    }
+
     function unlock() {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC && !ctx) ctx = new AC();
+      if (AC && !ctx) {
+        ctx = new AC();
+        ctx.addEventListener?.('statechange', () => {
+          if (state.started && ctx.state === 'suspended') ctx.resume().catch(() => {});
+        });
+      }
       if (ctx) {
         if (ctx.state === 'suspended') ctx.resume();
         const src = ctx.createBufferSource();        // silent buffer: iOS unlock
         src.buffer = ctx.createBuffer(1, 1, 22050);
         src.connect(ctx.destination);
         src.start(0);
+        startKeepAlive();
       }
       if (hasSpeech) {
         const u = new SpeechSynthesisUtterance(' ');
@@ -275,8 +352,140 @@ if (typeof document !== 'undefined') (function app() {
     };
   })();
 
+  /* ---------- Picture-in-Picture (PiP) Floating HUD for Google Maps ---------- */
+  const pip = (() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 380;
+    canvas.height = 200;
+    const c = canvas.getContext('2d');
+    let streamAttached = false;
+
+    function supported() {
+      if (!c || typeof canvas.captureStream !== 'function' || !el.pipVideo) return false;
+      const std = Boolean(document.pictureInPictureEnabled && el.pipVideo.requestPictureInPicture);
+      const wk = typeof el.pipVideo.webkitSupportsPresentationMode === 'function' &&
+        el.pipVideo.webkitSupportsPresentationMode('picture-in-picture');
+      return std || wk;
+    }
+
+    function draw(v, lim) {
+      if (!c) return;
+      const W = canvas.width, H = canvas.height;
+      c.fillStyle = ZONE_BG[state.zone] || '#000000';
+      c.fillRect(0, 0, W, H);
+
+      if (state.zone === 'warn' || state.zone === 'over') {
+        c.strokeStyle = state.zone === 'over' ? '#FF1744' : '#FFB300';
+        c.lineWidth = 12;
+        c.strokeRect(6, 6, W - 12, H - 12);
+      }
+
+      // Traffic speed-limit sign on the left
+      const cx = 86, cy = 100, r = 56;
+      c.beginPath();
+      c.arc(cx, cy, r, 0, Math.PI * 2);
+      c.fillStyle = '#FFFFFF';
+      c.fill();
+      c.lineWidth = 14;
+      c.strokeStyle = lim.value == null ? '#6B6B6B' : '#D50000';
+      c.stroke();
+
+      const limText = lim.value == null ? '?' : String(lim.value);
+      c.fillStyle = lim.value == null ? '#6B6B6B' : '#000000';
+      c.font = `800 ${limText.length >= 3 ? 38 : 46}px system-ui, -apple-system, "Segoe UI", Arial, sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(limText, cx, cy + 2);
+
+      // Primary speed readout on the right
+      const speedText = v == null ? '--' : String(v);
+      c.fillStyle = state.zone === 'warn' ? '#FFC233' : (state.zone === 'lost' ? '#666666' : '#FFFFFF');
+      c.font = '800 96px system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
+      c.fillText(speedText, 265, 92);
+
+      let sub = 'km/h';
+      if (state.zone === 'over') sub = 'เกินกำหนด!';
+      else if (state.zone === 'warn') sub = 'ใกล้ถึงลิมิต';
+      else if (v == null) sub = 'รอสัญญาณ GPS';
+      c.fillStyle = state.zone === 'warn' ? '#FFB300' : 'rgba(255,255,255,0.75)';
+      c.font = '700 22px system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
+      c.fillText(sub, 265, 158);
+    }
+
+    function warmup() {
+      if (streamAttached || !supported()) return;
+      try {
+        draw(displaySpeed(), getLimit());
+        el.pipVideo.srcObject = canvas.captureStream(4);
+        streamAttached = true;
+        // Preload video metadata inside the start gesture, then pause until PiP is requested
+        const p = el.pipVideo.play();
+        if (p && p.then) {
+          p.then(() => { if (!state.pipActive) el.pipVideo.pause(); }).catch(() => {});
+        }
+      } catch (_) { /* ignore */ }
+    }
+
+    async function toggle() {
+      if (!supported()) {
+        showNotice('เบราว์เซอร์นี้ไม่รองรับหน้าต่างลอย · ใช้โหมดแบ่งหน้าจอแทน');
+        return;
+      }
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+          return;
+        }
+        if (el.pipVideo.webkitPresentationMode === 'picture-in-picture') {
+          el.pipVideo.webkitSetPresentationMode('inline');
+          return;
+        }
+        if (!streamAttached) {
+          draw(displaySpeed(), getLimit());
+          el.pipVideo.srcObject = canvas.captureStream(4);
+          streamAttached = true;
+        }
+        draw(displaySpeed(), getLimit());
+        await el.pipVideo.play();
+        if (el.pipVideo.readyState < 1) {
+          await new Promise((res) => el.pipVideo.addEventListener('loadedmetadata', res, { once: true }));
+        }
+        if (el.pipVideo.requestPictureInPicture) {
+          await el.pipVideo.requestPictureInPicture();
+        } else if (el.pipVideo.webkitSetPresentationMode) {
+          el.pipVideo.webkitSetPresentationMode('picture-in-picture');
+        }
+      } catch (_) {
+        showNotice('เปิดหน้าต่างลอยไม่ได้ · ลองใช้โหมดแบ่งหน้าจอคู่กับแผนที่');
+      }
+    }
+
+    if (el.pipVideo) {
+      el.pipVideo.addEventListener('enterpictureinpicture', () => {
+        state.pipActive = true;
+        draw(displaySpeed(), getLimit());
+        update();
+      });
+      el.pipVideo.addEventListener('leavepictureinpicture', () => {
+        state.pipActive = false;
+        el.pipVideo.pause();
+        update();
+      });
+      el.pipVideo.addEventListener('webkitpresentationmodechanged', () => {
+        state.pipActive = el.pipVideo.webkitPresentationMode === 'picture-in-picture';
+        if (!state.pipActive) el.pipVideo.pause();
+        update();
+      });
+    }
+
+    return { supported, draw, warmup, toggle };
+  })();
+
   /* ---------- Limit & speed helpers ---------- */
   function getLimit() {
+    if (state.limitMode === 'custom') {
+      return { value: state.customLimit ?? 80, src: 'manual' };
+    }
     if (state.limitMode !== 'auto') return { value: Number(state.limitMode), src: 'manual' };
     if (state.autoLimit != null) return { value: state.autoLimit, src: state.autoSource };
     if (state.sim) return { value: CFG.SIM_DEFAULT_LIMIT, src: 'sim' };
@@ -294,12 +503,13 @@ if (typeof document !== 'undefined') (function app() {
     if (!state.started) return;
     const v = displaySpeed();
     const lim = getLimit();
-    state.zone = computeZone(v, lim.value, state.zone);
-    const sound = alerts.step(v, lim.value, Date.now());
+    state.zone = computeZone(v, lim.value, state.zone, state.warnMargin);
+    const sound = alerts.step(v, lim.value, Date.now(), state.warnMargin);
     if (sound === 'chime') audio.chime();
     else if (sound === 'over') audio.over(lim.value, false);
     else if (sound === 'over-repeat') audio.over(lim.value, true);
     render(v, lim);
+    if (state.pipActive) pip.draw(v, lim);
   }
 
   function render(v, lim) {
@@ -316,11 +526,13 @@ if (typeof document !== 'undefined') (function app() {
       el.sign.dataset.digits = String(String(lim.value).length);
       el.limitVal.textContent = String(lim.value);
     }
-    el.limitSrc.textContent = SRC_LABEL[lim.src] || '';
+    const baseSrc = SRC_LABEL[lim.src] || '';
+    const warnTag = state.warnMargin > 0 ? `เตือน −${state.warnMargin}` : 'เตือนเมื่อเกิน';
+    el.limitSrc.textContent = baseSrc ? `${baseSrc} · ${warnTag}` : warnTag;
 
     // GPS status pill
     let gps, gpsText;
-    if (state.sim) { gps = 'sim'; gpsText = 'จำลอง'; }
+    if (state.sim) { gps = 'sim'; gpsText = 'ทดสอบ'; }
     else if (state.speed == null) { gps = 'lost'; gpsText = 'ไม่มี GPS'; }
     else if (state.accuracy != null && state.accuracy > CFG.GPS_WEAK_ACCURACY_M) { gps = 'weak'; gpsText = 'GPS อ่อน'; }
     else { gps = 'ok'; gpsText = 'GPS'; }
@@ -329,13 +541,17 @@ if (typeof document !== 'undefined') (function app() {
 
     // One status line, highest priority first
     let msg = '';
-    if (!state.sim && state.gpsError) msg = state.gpsError;
+    if (state.notice && Date.now() < state.noticeUntil) msg = state.notice;
+    else if (!state.sim && state.gpsError) msg = state.gpsError;
     else if (v == null) msg = 'รอสัญญาณ GPS';
     else if (state.zone === 'over') msg = 'เกินกำหนด! ลดความเร็ว';
-    else if (state.zone === 'warn') msg = 'ใกล้ถึงลิมิต';
-    else if (lim.value == null) msg = 'ไม่มีข้อมูลลิมิต · แตะเลือกด้านล่าง';
+    else if (state.zone === 'warn') msg = `ใกล้ถึงลิมิต (อีก ${Math.max(0, (lim.value ?? 0) - v)} km/h)`;
+    else if (lim.value == null) msg = 'ไม่มีข้อมูลลิมิต · แตะป้ายหรือปุ่มด้านล่าง';
+    else if (state.pipActive) msg = 'โหมดหน้าต่างลอยทำงานอยู่ · เปิดแผนที่ได้';
     else if (!state.wakeSupported) msg = 'เบราว์เซอร์นี้ไม่รองรับกันจอดับ';
     if (el.message.textContent !== msg) el.message.textContent = msg;
+
+    el.customLimitBtn.textContent = state.customLimit != null ? `เอง ${state.customLimit}` : 'กำหนดเอง';
 
     for (const b of el.limits.querySelectorAll('button')) {
       const active = b.dataset.limit === String(state.limitMode);
@@ -345,9 +561,77 @@ if (typeof document !== 'undefined') (function app() {
 
     el.muteBtn.innerHTML = state.muted ? ICON_MUTED : ICON_SOUND;
     el.muteBtn.setAttribute('aria-pressed', String(state.muted));
+    el.pipBtn.setAttribute('aria-pressed', String(state.pipActive));
     el.simBtn.setAttribute('aria-pressed', String(state.sim));
-    el.simBadge.hidden = !state.sim;
     el.simPanel.hidden = !state.sim;
+  }
+
+  /* ---------- Settings Sheet (Custom Limit & Early Warning Config) ---------- */
+  function draftCustomValue() {
+    return clampCustomLimit(el.customLimitInput.value, state.customLimit ?? getLimit().value ?? 80);
+  }
+
+  function syncSettingsUI() {
+    const draftLim = draftCustomValue();
+    el.applyCustomBtn.textContent = `ใช้ลิมิต ${draftLim} km/h`;
+
+    for (const b of el.warnPresets.querySelectorAll('button[data-warn]')) {
+      const active = Number(b.dataset.warn) === state.warnMargin;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    }
+
+    const refLimit = getLimit().value ?? draftLim;
+    if (state.warnMargin <= 0) {
+      el.warnPreview.textContent = `ตัวอย่างลิมิต ${refLimit}: ไม่เตือนล่วงหน้า · ร้องเตือนเมื่อเกิน ${refLimit} km/h`;
+    } else {
+      const warnAt = Math.max(0, refLimit - state.warnMargin);
+      el.warnPreview.textContent = `ตัวอย่างลิมิต ${refLimit}: เตือนเบาๆ ที่ ${warnAt} km/h · เตือนเกินที่ >${refLimit} km/h`;
+    }
+
+    el.sheetPipBtn.textContent = state.pipActive
+      ? 'ปิดหน้าต่างลอย (PiP)'
+      : 'เปิดหน้าต่างลอย (PiP) ทับแผนที่';
+  }
+
+  function openSettings() {
+    const initial = state.customLimit ?? getLimit().value ?? 80;
+    el.customLimitInput.value = String(clampCustomLimit(initial, 80));
+    el.warnMarginInput.value = String(state.warnMargin);
+    syncSettingsUI();
+    el.settingsModal.hidden = false;
+  }
+
+  function closeSettings() {
+    // Persist any valid edits made to warnMarginInput before closing
+    setWarnMargin(clampWarnMargin(el.warnMarginInput.value, state.warnMargin));
+    if (state.limitMode === 'custom') {
+      const val = draftCustomValue();
+      state.customLimit = val;
+      localStorage.setItem('ra.customLimit', String(val));
+    }
+    el.settingsModal.hidden = true;
+    update();
+  }
+
+  function applyCustomLimit() {
+    const val = draftCustomValue();
+    state.customLimit = val;
+    state.limitMode = 'custom';
+    localStorage.setItem('ra.customLimit', String(val));
+    alerts.reset();
+    audio.click();
+    el.settingsModal.hidden = true;
+    update();
+  }
+
+  function setWarnMargin(val) {
+    const wm = clampWarnMargin(val, state.warnMargin);
+    state.warnMargin = wm;
+    el.warnMarginInput.value = String(wm);
+    localStorage.setItem('ra.warnMargin', String(wm));
+    syncSettingsUI();
+    update();
   }
 
   /* ---------- GPS ---------- */
@@ -391,7 +675,7 @@ if (typeof document !== 'undefined') (function app() {
     update();
   }
 
-  // Watchdog: drives cooldown repeats and detects signal loss (tunnels etc.)
+  // Watchdog: drives cooldown repeats, refreshes PiP HUD, and detects signal loss
   setInterval(() => {
     if (!state.started) return;
     if (!state.sim && state.speed != null && Date.now() - state.lastFixTime > CFG.GPS_TIMEOUT_MS) {
@@ -463,30 +747,101 @@ if (typeof document !== 'undefined') (function app() {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !state.started) return;
-    if (!state.wakeLock || state.wakeLock.released) requestWakeLock();
-    update();
+    if (!state.started) return;
+    if (document.visibilityState === 'visible') {
+      if (!state.wakeLock || state.wakeLock.released) requestWakeLock();
+      update();
+    }
   });
 
   /* ---------- Interactions ---------- */
   el.startBtn.addEventListener('click', () => {
-    // All three must happen inside this single user gesture
+    // All four happen inside this single user gesture
     audio.unlock();
     startGps();
     requestWakeLock();
     state.started = true;
     el.start.hidden = true;
     el.drive.hidden = false;
+    pip.warmup();
     update();
   });
 
   el.limits.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-limit]');
     if (!b) return;
-    state.limitMode = b.dataset.limit;
+    const mode = b.dataset.limit;
+    if (mode === 'custom') {
+      // If not set yet, or already on custom, open settings sheet to enter/change the number
+      if (state.customLimit == null || state.limitMode === 'custom') {
+        audio.click();
+        openSettings();
+        return;
+      }
+    }
+    state.limitMode = mode;
+    alerts.reset();
     audio.click();
     if (state.limitMode === 'auto' && state.lastFix) maybeQueryLimit(state.lastFix.lat, state.lastFix.lon, true);
     update();
+  });
+
+  // Tapping the speed limit sign or settings icon opens the custom limit & warning sheet
+  el.sign.addEventListener('click', () => { audio.click(); openSettings(); });
+  el.settingsBtn.addEventListener('click', () => { audio.click(); openSettings(); });
+  el.closeSettingsBtn.addEventListener('click', () => { audio.click(); closeSettings(); });
+  el.settingsModal.addEventListener('click', (e) => {
+    if (e.target === el.settingsModal) closeSettings();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.settingsModal.hidden) closeSettings();
+  });
+
+  // Custom limit stepper & input
+  el.settingsModal.addEventListener('click', (e) => {
+    const limitStep = e.target.closest('button[data-limit-step]');
+    if (limitStep) {
+      const next = clampCustomLimit(draftCustomValue() + Number(limitStep.dataset.limitStep), 80);
+      el.customLimitInput.value = String(next);
+      audio.click();
+      syncSettingsUI();
+      return;
+    }
+    const warnStep = e.target.closest('button[data-warn-step]');
+    if (warnStep) {
+      audio.click();
+      setWarnMargin(state.warnMargin + Number(warnStep.dataset.warnStep));
+      return;
+    }
+    const warnPreset = e.target.closest('button[data-warn]');
+    if (warnPreset) {
+      audio.click();
+      setWarnMargin(Number(warnPreset.dataset.warn));
+    }
+  });
+
+  el.customLimitInput.addEventListener('input', syncSettingsUI);
+  el.customLimitInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); applyCustomLimit(); }
+  });
+  el.applyCustomBtn.addEventListener('click', applyCustomLimit);
+
+  el.warnMarginInput.addEventListener('input', () => {
+    if (el.warnMarginInput.value === '') return;
+    const wm = clampWarnMargin(el.warnMarginInput.value, state.warnMargin);
+    state.warnMargin = wm;
+    localStorage.setItem('ra.warnMargin', String(wm));
+    syncSettingsUI();
+    update();
+  });
+  el.warnMarginInput.addEventListener('blur', () => setWarnMargin(el.warnMarginInput.value));
+
+  // Picture-in-Picture buttons (topbar + inside settings sheet)
+  el.pipBtn.addEventListener('click', () => { audio.click(); pip.toggle(); });
+  el.sheetPipBtn.addEventListener('click', () => {
+    audio.click();
+    el.settingsModal.hidden = true;
+    pip.toggle();
   });
 
   el.muteBtn.addEventListener('click', () => {

@@ -1,5 +1,5 @@
 /* Road Alert service worker — offline app shell. Map (Overpass) requests always go to network. */
-const CACHE = 'road-alert-v1';
+const CACHE = 'road-alert-v2';
 const ASSETS = [
   './',
   './index.html',

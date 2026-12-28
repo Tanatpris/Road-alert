@@ -32,8 +32,13 @@
       <div id="gpsPill" class="pill" data-gps="lost" aria-live="polite">
         <span class="dot" aria-hidden="true"></span><span id="gpsText">ไม่มี GPS</span>
       </div>
-      <div id="simBadge" class="pill sim-badge" hidden>โหมดทดสอบ</div>
       <div class="top-actions">
+        <button id="pipBtn" class="icon-btn" type="button" aria-label="หน้าต่างลอยทับแผนที่" title="หน้าต่างลอย (ใช้คู่กับ Google Maps)">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19 11h-8v6h8v-6Zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2Zm-2 0H3V5h18v14Z"/></svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="ตั้งค่าความเร็วและการเตือน" title="ตั้งค่า">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M3 17v2h6v-2H3ZM3 5v2h10V5H3Zm10 16v-2h8v-2h-8v-2h-2v6h2ZM7 9v2H3v2h4v2h2V9H7Zm14 4v-2H11v2h10Zm-6-4h2V7h4V5h-4V3h-2v6Z"/></svg>
+        </button>
         <button id="muteBtn" class="icon-btn" type="button" aria-label="ปิด/เปิดเสียง"></button>
         <button id="simBtn" class="icon-btn small" type="button" aria-label="โหมดทดสอบ" title="โหมดทดสอบ">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 2h6v2h-1v5.3l5.6 9.4A2 2 0 0 1 17.9 22H6.1a2 2 0 0 1-1.7-3.3L10 9.3V4H9V2Zm3 9.2L8.3 17h7.4L12 11.2Z"/></svg>
@@ -47,7 +52,9 @@
         <div class="unit">km/h</div>
       </div>
       <div class="limit-wrap">
-        <div id="sign" class="sign" data-state="unknown" data-digits="1"><span id="limitVal">?</span></div>
+        <button id="sign" class="sign" type="button" data-state="unknown" data-digits="1" aria-label="แตะเพื่อกำหนดความเร็วสูงสุดเอง">
+          <span id="limitVal">?</span>
+        </button>
         <div id="limitSrc" class="limit-src">Auto</div>
       </div>
     </main>
@@ -65,9 +72,54 @@
       <button type="button" data-limit="90">90</button>
       <button type="button" data-limit="100">100</button>
       <button type="button" data-limit="120">120</button>
+      <button type="button" data-limit="custom" id="customLimitBtn" class="custom">กำหนดเอง</button>
       <button type="button" data-limit="auto" class="auto">Auto</button>
     </nav>
   </section>
+
+  <!-- ===== Custom Limit & Alert Settings Modal ===== -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div class="sheet">
+      <h2 id="settingsTitle">ตั้งค่าความเร็วและการเตือน</h2>
+
+      <div class="field-group">
+        <label class="field-label" for="customLimitInput">กำหนดความเร็วสูงสุดเอง (km/h)</label>
+        <div class="stepper">
+          <button type="button" class="step-btn" data-limit-step="-5" aria-label="ลดลิมิต 5 km/h">−5</button>
+          <input id="customLimitInput" class="num-input" type="number" inputmode="numeric" min="10" max="240" step="1" value="80">
+          <button type="button" class="step-btn" data-limit-step="5" aria-label="เพิ่มลิมิต 5 km/h">+5</button>
+        </div>
+        <button id="applyCustomBtn" class="primary-btn" type="button">ใช้ลิมิต 80 km/h</button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="warnMarginInput">ร้องเตือนล่วงหน้าก่อนถึงลิมิต (km/h)</label>
+        <div id="warnPresets" class="preset-row" role="group" aria-label="ตัวเลือกระยะเตือนล่วงหน้า">
+          <button type="button" data-warn="0">ปิด</button>
+          <button type="button" data-warn="3">3</button>
+          <button type="button" data-warn="5">5</button>
+          <button type="button" data-warn="10">10</button>
+        </div>
+        <div class="stepper compact">
+          <button type="button" class="step-btn" data-warn-step="-1" aria-label="ลดระยะเตือน 1 km/h">−1</button>
+          <input id="warnMarginInput" class="num-input" type="number" inputmode="numeric" min="0" max="50" step="1" value="5">
+          <button type="button" class="step-btn" data-warn-step="1" aria-label="เพิ่มระยะเตือน 1 km/h">+1</button>
+        </div>
+        <p id="warnPreview" class="sheet-hint"></p>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">ใช้คู่กับ Google Maps (เบื้องหลัง)</div>
+        <button id="sheetPipBtn" class="secondary-btn" type="button">เปิดหน้าต่างลอย (PiP) ทับแผนที่</button>
+        <p class="sheet-hint">เปิดหน้าต่างลอยหรือโหมดแบ่งหน้าจอ เพื่อให้ GPS และเสียงเตือนทำงานต่อเนื่องขณะดูแผนที่</p>
+      </div>
+
+      <button id="closeSettingsBtn" class="close-btn" type="button">เสร็จสิ้น</button>
+    </div>
+  </div>
+
+  <!-- Offscreen video for Picture-in-Picture mini HUD (kept 1x1 visible to engine so PiP is allowed) -->
+  <video id="pipVideo" class="pip-media" muted playsinline aria-hidden="true"></video>
 
   <script src="app.js"></script>
 </body>

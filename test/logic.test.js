@@ -1,8 +1,25 @@
 // Quick logic tests: node test/logic.test.js
 const assert = require('assert');
-const { computeZone, createAlertMachine, parseMaxspeed, pickLimit } = require('../app.js');
+const {
+  clampCustomLimit,
+  clampWarnMargin,
+  computeZone,
+  createAlertMachine,
+  parseMaxspeed,
+  pickLimit,
+} = require('../app.js');
 
-// --- Zones ---
+// --- Clamping helpers ---
+assert.strictEqual(clampCustomLimit('75'), 75);
+assert.strictEqual(clampCustomLimit('3'), 10);
+assert.strictEqual(clampCustomLimit('300'), 240);
+assert.strictEqual(clampCustomLimit('abc', 85), 85);
+assert.strictEqual(clampWarnMargin('0'), 0);
+assert.strictEqual(clampWarnMargin('10'), 10);
+assert.strictEqual(clampWarnMargin('-5'), 0);
+assert.strictEqual(clampWarnMargin('99'), 50);
+
+// --- Zones (default warnMargin = 5) ---
 assert.strictEqual(computeZone(null, 100, 'normal'), 'lost');
 assert.strictEqual(computeZone(80, 100, 'normal'), 'normal');
 assert.strictEqual(computeZone(95, 100, 'normal'), 'warn');
@@ -11,6 +28,15 @@ assert.strictEqual(computeZone(99, 100, 'over'), 'over', 'visual hysteresis keep
 assert.strictEqual(computeZone(98, 100, 'over'), 'warn');
 assert.strictEqual(computeZone(94, 100, 'warn'), 'warn');
 assert.strictEqual(computeZone(92, 100, 'warn'), 'normal');
+
+// --- Zones (custom warnMargin = 10 and warnMargin = 0) ---
+assert.strictEqual(computeZone(89, 100, 'normal', 10), 'normal');
+assert.strictEqual(computeZone(90, 100, 'normal', 10), 'warn');
+assert.strictEqual(computeZone(89, 100, 'warn', 10), 'warn', 'hysteresis at custom warnMargin=10');
+assert.strictEqual(computeZone(87, 100, 'warn', 10), 'normal');
+assert.strictEqual(computeZone(99, 100, 'normal', 0), 'normal', 'warnMargin=0 disables amber zone');
+assert.strictEqual(computeZone(101, 100, 'normal', 0), 'over');
+assert.strictEqual(computeZone(98, 100, 'over', 0), 'normal');
 
 // --- Alerts: 99–101 oscillation must not spam ---
 {
@@ -40,6 +66,24 @@ assert.strictEqual(computeZone(92, 100, 'warn'), 'normal');
   assert.strictEqual(m.step(80, 100, 15000), null);
   assert.strictEqual(m.level, 'none');
   assert.strictEqual(m.step(96, 100, 16000), 'chime');   // warning re-armed after drop of 8+
+}
+
+// --- Custom warnMargin = 10 & warnMargin = 0 ---
+{
+  const m10 = createAlertMachine();
+  assert.strictEqual(m10.step(89, 100, 0, 10), null);
+  assert.strictEqual(m10.step(90, 100, 1000, 10), 'chime'); // fires 10 km/h before 100
+  assert.strictEqual(m10.step(88, 100, 2000, 10), null);    // not yet reset (needs <= 87)
+  assert.strictEqual(m10.step(91, 100, 3000, 10), null);    // no duplicate chime
+  assert.strictEqual(m10.step(87, 100, 4000, 10), null);    // resets (100 - (10 + 3) = 87)
+  assert.strictEqual(m10.step(90, 100, 5000, 10), 'chime'); // chimes again
+
+  const m0 = createAlertMachine();
+  assert.strictEqual(m0.step(99, 100, 0, 0), null);         // no early chime when warnMargin=0
+  assert.strictEqual(m0.step(100, 100, 1000, 0), null);
+  assert.strictEqual(m0.step(101, 100, 2000, 0), 'over');
+  assert.strictEqual(m0.step(96, 100, 8000, 0), null);      // resets after >= 4 km/h drop
+  assert.strictEqual(m0.level, 'none');
 }
 
 // --- maxspeed parsing ---

@@ -2,10 +2,11 @@
 :root {
   --black: #000000;
   --fg: #EAFBEA;
-  --muted: rgba(255, 255, 255, 0.6);
+  --muted: rgba(255, 255, 255, 0.62);
   --amber: #FFB300;
   --red: #D50000;
   --green: #00E676;
+  --blue: #40C4FF;
   --num-font: "SF Pro Display", "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
   color-scheme: dark;
 }
@@ -26,8 +27,9 @@ html, body {
 
 [hidden] { display: none !important; }
 
-button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 
 .screen {
   position: fixed;
@@ -75,7 +77,9 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 /* ===== Driving screen ===== */
 .drive {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto auto auto;
+  overflow: hidden;
   background-color: var(--zone-bg);
   transition: background-color 0.35s ease, box-shadow 0.35s ease;
 }
@@ -91,19 +95,19 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 14px 18px 4px;
+  gap: 6px;
+  padding: 14px 14px 4px;
 }
-.top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.top-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -111,8 +115,8 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 .pill[data-gps="ok"]   .dot { background: var(--green); }
 .pill[data-gps="weak"] .dot { background: var(--amber); }
 .pill[data-gps="lost"] .dot { background: #FF5252; }
-.pill[data-gps="sim"]  .dot { background: #40C4FF; }
-.sim-badge { background: #01579B; color: #fff; }
+.pill[data-gps="sim"]  { background: #01579B; color: #fff; }
+.pill[data-gps="sim"]  .dot { background: var(--blue); }
 
 .icon-btn {
   width: 56px; height: 56px;
@@ -120,10 +124,13 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
   border: none;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
+.icon-btn:active { transform: scale(0.95); }
 .icon-btn.small { width: 40px; height: 40px; border-radius: 12px; opacity: 0.55; }
 .icon-btn.small[aria-pressed="true"] { opacity: 1; background: #01579B; }
 .icon-btn[aria-pressed="true"]#muteBtn { background: #5D4037; }
+.icon-btn[aria-pressed="true"]#pipBtn { background: #00695C; color: #fff; }
 
 /* Dash: speed (primary) + sign (secondary) */
 .dash {
@@ -152,7 +159,7 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 }
 .unit { font-size: min(6.5vw, 3.6vh); font-weight: 700; color: var(--muted); margin-top: 0.4vh; }
 
-/* Speed limit sign — real traffic sign look */
+/* Speed limit sign — real traffic sign look (tappable to set custom limit) */
 .sign {
   --sign: min(32vw, 19vh);
   width: var(--sign); height: var(--sign);
@@ -167,7 +174,9 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
   font-size: calc(var(--sign) * 0.42);
   line-height: 1;
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
+  transition: transform 0.1s ease;
 }
+.sign:active { transform: scale(0.95); }
 .sign[data-digits="3"] { font-size: calc(var(--sign) * 0.33); letter-spacing: -0.03em; }
 .sign[data-state="unknown"] { border-color: #6B6B6B; color: #6B6B6B; }
 .limit-src { font-size: 15px; font-weight: 700; color: var(--muted); }
@@ -187,42 +196,50 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 .sim-panel {
   margin: 0 14px 6px;
   padding: 10px 16px 6px;
-  border: 1px dashed #40C4FF;
+  border: 1px dashed var(--blue);
   border-radius: 16px;
   background: rgba(1, 87, 155, 0.25);
   font-size: 16px;
   font-weight: 700;
 }
-.sim-panel output { font-variant-numeric: tabular-nums; color: #40C4FF; display: inline-block; min-width: 3ch; text-align: right; }
-.sim-panel input[type="range"] { width: 100%; height: 44px; accent-color: #40C4FF; }
+.sim-panel output { font-variant-numeric: tabular-nums; color: var(--blue); display: inline-block; min-width: 3ch; text-align: right; }
+.sim-panel input[type="range"] { width: 100%; height: 44px; accent-color: var(--blue); }
 
-/* Quick limit buttons — large touch targets */
+/* Quick limit buttons — 4-col x 2-row grid in portrait (all targets >= 64px tall) */
 .limits {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   padding: 6px 14px 16px;
 }
 .limits button {
   min-width: 56px;
   min-height: 64px;
+  padding-inline: 6px;
   border-radius: 16px;
   border: 2px solid rgba(255, 255, 255, 0.2);
   background: rgba(255, 255, 255, 0.08);
   font-family: var(--num-font);
   font-variant-numeric: tabular-nums;
-  font-size: 26px;
+  font-size: 25px;
   font-weight: 800;
+  white-space: nowrap;
   transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.limits button.custom {
+  grid-column: span 2;
+  font-size: 20px;
 }
 .limits button:active { transform: scale(0.95); }
 .limits button.active { background: #FFFFFF; color: #000; border-color: #FFFFFF; }
 .limits button.auto.active { background: var(--green); border-color: var(--green); }
+.limits button.custom.active { background: var(--amber); color: #000; border-color: var(--amber); }
 .drive[data-zone="over"] .limits button:not(.active),
 .drive[data-zone="warn"] .limits button:not(.active) { background: rgba(0, 0, 0, 0.4); }
 
-@media (min-width: 480px) {
-  .limits { grid-template-columns: repeat(6, 1fr); }
+@media (min-width: 560px) {
+  .limits { grid-template-columns: repeat(7, 1fr); }
+  .limits button.custom { grid-column: span 1; font-size: 19px; }
 }
 
 /* Landscape (phone mounted sideways) */
@@ -232,9 +249,152 @@ button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
   .speed { font-size: min(28vw, 42vh); }
   .unit { font-size: min(3.5vw, 5vh); }
   .sign { --sign: min(20vw, 30vh); }
-  .limits { grid-template-columns: repeat(6, 1fr); padding-bottom: 10px; }
-  .limits button { min-height: 56px; }
+  .limits { grid-template-columns: repeat(7, 1fr); padding-bottom: 10px; }
+  .limits button { min-height: 56px; font-size: 22px; }
+  .limits button.custom { grid-column: span 1; font-size: 18px; }
   .topbar { padding-top: 8px; }
+}
+
+/* ===== Settings Modal (Single-layer, large touch targets) ===== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.82);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.sheet {
+  width: min(100%, 500px);
+  max-height: 94vh;
+  overflow-y: auto;
+  background: #121212;
+  border-top: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: 24px 24px 0 0;
+  padding: 16px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sheet h2 {
+  font-size: 21px;
+  font-weight: 800;
+  text-align: center;
+}
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.field-label {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+.stepper {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  gap: 10px;
+  align-items: center;
+}
+.step-btn {
+  min-height: 56px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  font-family: var(--num-font);
+  font-size: 24px;
+  font-weight: 800;
+}
+.step-btn:active { transform: scale(0.95); }
+.num-input {
+  width: 100%;
+  min-height: 56px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: #000;
+  color: #fff;
+  text-align: center;
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+  font-size: 30px;
+  font-weight: 800;
+  -webkit-user-select: text;
+  user-select: text;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.num-input::-webkit-outer-spin-button,
+.num-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper.compact .num-input { font-size: 26px; min-height: 56px; }
+.stepper.compact .step-btn { min-height: 56px; font-size: 22px; }
+
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.preset-row button {
+  min-height: 56px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 800;
+}
+.preset-row button.active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #000;
+}
+
+.primary-btn, .secondary-btn, .close-btn {
+  min-height: 56px;
+  border-radius: 16px;
+  border: none;
+  font-size: 19px;
+  font-weight: 800;
+}
+.primary-btn {
+  background: var(--green);
+  color: #000;
+}
+.secondary-btn {
+  background: #00695C;
+  color: #fff;
+}
+.close-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.primary-btn:active, .secondary-btn:active, .close-btn:active { transform: scale(0.97); }
+.sheet-hint {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+@media (min-width: 540px) {
+  .modal-backdrop { align-items: center; }
+  .sheet { border-radius: 24px; border: 2px solid rgba(255, 255, 255, 0.18); }
+}
+
+/* 1x1 non-hidden video element required so Picture-in-Picture works across browsers */
+.pip-media {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.001;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
